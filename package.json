@@ -2,6 +2,7 @@
   "name": "uselessplugin-reading",
   "version": "0.1.0",
   "private": true,
+  "license": "GPL-3.0-only",
   "type": "module",
   "description": "DSH 原生阅读工作台：导入 Legado 书源，搜索、阅读、加入书架，并把同一套阅读能力开放给 Agent。",
   "main": "lib/index.js",

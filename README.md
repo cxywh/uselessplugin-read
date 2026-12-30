@@ -61,6 +61,10 @@ node scripts/build-client.mjs
 - `scripts/`：客户端构建、asar 修补/恢复与安装脚本。
 - `tests/`：单元、端到端测试与本地验证服务。
 
-## 声明
+## 许可证与声明
 
-本插件参考 https://github.com/rimvoid/legado ，仅供娱乐。更好的体验请前往 https://github.com/rimvoid/legado 下载，或者前往开源网站搜索更多关于 legado 的项目。
+本项目以 **GNU General Public License v3.0（GPL-3.0）** 发布，完整条款见 [LICENSE](LICENSE)。
+
+本插件参考并兼容 Rimvoid 的 Legado 项目（https://github.com/rimvoid/legado ），仅供娱乐。更好的体验请前往 https://github.com/rimvoid/legado 下载，或者前往开源网站搜索更多关于 legado 的项目。Legado 的版权归其原作者及贡献者所有，该项目同样采用 GPL-3.0。
+
+本插件是面向 DSH 的适配实现，不是 Legado 官方项目，与官方无隶属关系；为适配 DSH 所做的修改、重写与新增代码同样以 GPL-3.0 提供完整源码。
