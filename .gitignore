@@ -1,0 +1,12 @@
+node_modules/
+_tmp/
+*.log
+desktop/*.log
+desktop/patch-state.json
+app.asar.reading-backup
+app.asar.reading-new
+.env
+.env.*
+*.pem
+.DS_Store
+Thumbs.db

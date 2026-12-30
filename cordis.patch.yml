@@ -1,0 +1,4 @@
+- insert:
+    - id: uselessplugin-reading
+      name: uselessplugin-reading
+      config: {}
