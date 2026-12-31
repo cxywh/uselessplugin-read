@@ -1936,10 +1936,10 @@ function SettingsView(props) {
             )
           ),
           h('div', { className: 'rlg-setting-row' },
-            h('div', { className: 'rlg-setting-label' }, h('b', null, '中继地址'), h('span', null, '分享中继服务地址，例如 https://relay.example.com（不带结尾斜杠）。')),
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '中继地址'), h('span', null, '默认使用公共中继，也可改为自建地址（不带结尾斜杠）。')),
             h('div', { className: 'rlg-setting-control' },
               h('input', {
-                className: 'rlg-input', type: 'url', spellCheck: false, placeholder: 'https://relay.example.com', style: { width: '280px', flex: 'none' },
+                className: 'rlg-input', type: 'url', spellCheck: false, placeholder: 'https://share.cxywh.cn', style: { width: '280px', flex: 'none' },
                 value: (draft.share && draft.share.remote && draft.share.remote.baseUrl) || '',
                 'aria-label': 'VPS 中继地址',
                 onChange: function (ev) { setShareRemoteField('baseUrl', ev.target.value); }

@@ -122,7 +122,7 @@ test('service relay: validates config, syncs published/offline snapshots, hides 
   const dir = await tmpDir();
   let service = new ReadingService({ dataDir: dir, desktopBridge: false });
   try {
-    // Enabling without baseUrl/token is rejected.
+    // Enabling without a token is rejected.
     await assert.rejects(
       () => service.updateSettings({ share: { remote: { enabled: true } } }),
       (e) => e.code === 'BAD_REQUEST',
@@ -335,20 +335,23 @@ test('service interactions: connection failure shows a readable cause instead of
   }
 });
 
-test('discover requires a configured relay address in public builds', async () => {
+test('default public relay is preconfigured and can be overridden', async () => {
   const { ReadingService } = await loadLib('lib/service.js');
+  const { PUBLIC_RELAY_URL } = await loadLib('lib/share/relay.js');
   const dir = await tmpDir();
   const service = new ReadingService({ dataDir: dir, desktopBridge: false });
   try {
     await service.init();
-    await assert.rejects(
-      () => service.discoverShareRooms(),
-      (e) => e.code === 'BAD_REQUEST' && /中继地址/.test(e.message),
-    );
-    await assert.rejects(
-      () => service.registerShareRelay({ baseUrl: '' }),
-      (e) => e.code === 'BAD_REQUEST' && /中继地址/.test(e.message),
-    );
+    assert.equal(PUBLIC_RELAY_URL, 'https://share.cxywh.cn');
+    assert.equal(service._settings().share.remote.baseUrl, PUBLIC_RELAY_URL);
+    assert.equal(service.shareStatus().remote.baseUrl, PUBLIC_RELAY_URL);
+    assert.equal(service.shareStatus().remote.enabled, false);
+    assert.equal(service.shareStatus().remote.configured, false);
+    assert.equal(service._shareDiscoverBaseUrl(), PUBLIC_RELAY_URL);
+
+    await service.updateSettings({ share: { remote: { baseUrl: 'https://relay.example.com' } } });
+    assert.equal(service._settings().share.remote.baseUrl, 'https://relay.example.com');
+    assert.equal(service.shareStatus().remote.baseUrl, 'https://relay.example.com');
   } finally {
     await service.close();
     await fs.rm(dir, { recursive: true, force: true });

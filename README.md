@@ -29,7 +29,7 @@ dsh plugin --profile desktop enable uselessplugin-reading
 ## 可选组件
 
 - **桌面内嵌浏览器桥**：面向 DSH Desktop 的本地扩展，用于登录和 WebView 书源。安装、恢复与注意事项见 [docs/DESKTOP-BRIDGE.md](docs/DESKTOP-BRIDGE.md)。
-- **分享台 VPS 中继**：仓库不内置任何中继地址或令牌；在「设置 → 分享台服务」填写你自行部署或管理员提供的中继地址。部署与使用见 [docs/SHARE-RELAY.md](docs/SHARE-RELAY.md)。
+- **分享台 VPS 中继**：插件默认连接公共中继 `https://share.cxywh.cn`，可在「设置 → 分享台服务」改为自建地址并注册个人账号。部署与使用见 [docs/SHARE-RELAY.md](docs/SHARE-RELAY.md)。
 
 ## 数据与安全
 
