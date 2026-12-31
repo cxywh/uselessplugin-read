@@ -31,6 +31,7 @@
     "docs",
     "desktop/reading-bridge.cjs",
     "desktop/inject-snippets.cjs",
+    "desktop/relay",
     "cordis.patch.yml",
     "icon.svg",
     "README.md"

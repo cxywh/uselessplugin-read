@@ -8,15 +8,25 @@ import path from 'node:path';
 import http from 'node:http';
 import { DesktopBridgeClient } from '../lib/desktop-bridge.js';
 import { ErrorCode, ReadingError } from '../lib/errors.js';
+import { listenSafe } from './safe-listen.mjs';
+
+// NOTE: `node --test --test-force-exit` used to abort this suite with a libuv
+// assertion (src\win\async.c:76). Root cause was Node's built-in undici
+// dispatcher (v24.15.0) whose pooled handles get force-killed mid-teardown
+// once a suite issues two or more fetch() calls. Destroying the global
+// dispatcher at suite end (after hook below) releases those handles cleanly
+// and the assertion disappears — no plugin code involved.
 
 const require = createRequire(import.meta.url);
 const helper = require('../desktop/reading-bridge.cjs');
 
+test.after(async () => {
+  const { getGlobalDispatcher } = await import('undici');
+  await getGlobalDispatcher().destroy();
+});
+
 function listen(server) {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(server.address().port));
-  });
+  return listenSafe(server).then(() => server.address().port);
 }
 
 function closeServer(server) {

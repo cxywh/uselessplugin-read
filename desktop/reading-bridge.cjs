@@ -213,6 +213,18 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// AbortSignal.timeout() keeps a libuv uv_async handle that misbehaves when the
+// process is torn down mid-request under the node test runner (async.c:76
+// assertion). Build the same deadline semantics from an unref'd timer instead:
+// it neither keeps the event loop alive nor leaves the async handle dangling.
+function deadlineSignal(ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => { try { controller.abort(new Error('TIMEOUT')); } catch { /* ignore */ } }, ms);
+  if (typeof timer.unref === 'function') timer.unref();
+  controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  return controller.signal;
+}
+
 function withTimeout(promise, ms, onTimeout) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -280,7 +292,7 @@ function createReadingBridge(options = {}) {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(10_000),
+        signal: deadlineSignal(10_000),
       });
     } catch (error) {
       throw bridgeError('BRIDGE_NOT_READY', `无法连接 DSH 阅读服务：${error?.message || error}`);
@@ -687,7 +699,7 @@ function createReadingBridge(options = {}) {
           'sec-fetch-site': 'same-origin',
         },
         body: JSON.stringify({ id: record.sourceId, cookies }),
-        signal: AbortSignal.timeout(10_000),
+        signal: deadlineSignal(10_000),
       });
     } catch (error) {
       throw bridgeError('BRIDGE_NOT_READY', `无法连接 DSH 阅读服务：${error?.message || error}`);

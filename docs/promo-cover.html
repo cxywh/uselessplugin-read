@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=960, initial-scale=1">
+<title>uselessplugin-reading · 宣传封面</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 960px;
+    height: 1280px;
+    overflow: hidden;
+    background: #f3f3f3;
+    color: #111111;
+    font-family: "Noto Sans SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  .cover {
+    position: relative;
+    width: 960px;
+    height: 1280px;
+    overflow: hidden;
+    background: #f3f3f3;
+  }
+  .frame {
+    position: absolute;
+    inset: 36px;
+    border: 1px solid #111111;
+  }
+  .topbar {
+    position: absolute;
+    top: 63px;
+    left: 76px;
+    right: 76px;
+    height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    font-family: "Segoe UI", "Noto Sans SC", sans-serif;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: .045em;
+  }
+  .top-note {
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: .12em;
+    color: #444444;
+  }
+  .top-rule {
+    position: absolute;
+    top: 118px;
+    left: 76px;
+    right: 76px;
+    height: 2px;
+    background: #111111;
+  }
+  .copy {
+    position: absolute;
+    left: 76px;
+    top: 166px;
+    width: 808px;
+  }
+  h1 {
+    margin: 0;
+    font-family: "STZhongsong", "STSong", "SimSun", serif;
+    font-weight: 700;
+    font-size: 116px;
+    line-height: 1.18;
+    letter-spacing: .005em;
+    color: #111111;
+  }
+  .bar {
+    width: 96px;
+    height: 6px;
+    margin-top: 42px;
+    background: #111111;
+  }
+  .statement {
+    position: absolute;
+    left: 76px;
+    top: 873px;
+    width: 808px;
+    font-size: 34px;
+    line-height: 1.82;
+    letter-spacing: .03em;
+    color: #111111;
+  }
+  .statement span { display: block; }
+  .statement .emoji {
+    display: inline;
+    font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+    font-size: 32px;
+    letter-spacing: 0;
+  }
+  .foot-rule {
+    position: absolute;
+    left: 76px;
+    right: 76px;
+    top: 1180px;
+    height: 1px;
+    background: #111111;
+  }
+  .footer {
+    position: absolute;
+    left: 76px;
+    right: 76px;
+    top: 1201px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    font-size: 15px;
+    letter-spacing: .035em;
+    color: #333333;
+  }
+  .license {
+    font-family: "Segoe UI", "Noto Sans SC", sans-serif;
+    color: #333333;
+  }
+</style>
+</head>
+<body>
+<main class="cover">
+  <div class="frame"></div>
+
+  <header class="topbar">
+    <div class="brand">uselessplugin-reading</div>
+    <div class="top-note">DSH 阅读插件</div>
+  </header>
+  <div class="top-rule"></div>
+
+  <section class="copy">
+    <h1>DSH无用插件<br>-阅读。</h1>
+    <div class="bar"></div>
+  </section>
+
+  <section class="statement">
+    <span>或许不止蹬token?</span>
+    <span>总之没啥用<span class="emoji">😋</span>。</span>
+  </section>
+
+  <div class="foot-rule"></div>
+  <footer class="footer">
+    <span class="license">GPL-3.0</span>
+  </footer>
+</main>
+</body>
+</html>

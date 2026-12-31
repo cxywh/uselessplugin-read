@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ReadingService } from '../lib/service.js';
 import { createApiHandler } from '../lib/api.js';
 import { HttpFetcher } from '../lib/net.js';
+import { listenSafe } from './safe-listen.mjs';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082', 'hex');
 const AUDIO = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
@@ -24,10 +25,7 @@ function page(title, body) {
 }
 
 function startServer(handler) {
-  return new Promise((resolve) => {
-    const s = http.createServer(handler);
-    s.listen(0, '127.0.0.1', () => resolve(s));
-  });
+  return listenSafe(http.createServer(handler));
 }
 
 function makeSource(base) {

@@ -12,6 +12,8 @@ function SettingsView(props) {
   var draftState = useState(function () {
     var copy = Object.assign({}, saved);
     copy.browserBridge = Object.assign({}, saved.browserBridge || {});
+    copy.share = Object.assign({}, saved.share || {});
+    copy.share.remote = Object.assign({ enabled: false, baseUrl: '', token: '' }, saved.share && saved.share.remote ? saved.share.remote : {});
     return copy;
   });
   var draft = draftState[0];
@@ -22,6 +24,12 @@ function SettingsView(props) {
   var errorState = useState('');
   var error = errorState[0];
   var setError = errorState[1];
+  var inviteState = useState('');
+  var invite = inviteState[0];
+  var setInvite = inviteState[1];
+  var enrollingState = useState(false);
+  var enrolling = enrollingState[0];
+  var setEnrolling = enrollingState[1];
 
   function setField(key, value) {
     setDraft(function (prev) {
@@ -42,9 +50,32 @@ function SettingsView(props) {
     setError('');
   }
 
+  function setShareField(key, value) {
+    setDraft(function (prev) {
+      var next = Object.assign({}, prev);
+      next.share = Object.assign({}, prev.share || {}, {});
+      next.share[key] = value;
+      return next;
+    });
+    setError('');
+  }
+
+  function setShareRemoteField(key, value) {
+    setDraft(function (prev) {
+      var next = Object.assign({}, prev);
+      next.share = Object.assign({}, prev.share || {}, {});
+      next.share.remote = Object.assign({ enabled: false, baseUrl: '', token: '' }, prev.share && prev.share.remote ? prev.share.remote : {});
+      next.share.remote[key] = value;
+      return next;
+    });
+    setError('');
+  }
+
   function resetDraft() {
     var copy = Object.assign({}, saved);
     copy.browserBridge = Object.assign({}, saved.browserBridge || {});
+    copy.share = Object.assign({}, saved.share || {});
+    copy.share.remote = Object.assign({ enabled: false, baseUrl: '', token: '' }, saved.share && saved.share.remote ? saved.share.remote : {});
     setDraft(copy);
     setError('');
   }
@@ -64,6 +95,31 @@ function SettingsView(props) {
         var hadBridge = Boolean(saved.browserBridge && saved.browserBridge.enabled);
         if (wantBridge !== hadBridge) patch.browserBridge = { enabled: wantBridge };
       }
+      var wantShareEnabled = Boolean(draft.share && draft.share.enabled);
+      var hadShareEnabled = Boolean(saved.share && saved.share.enabled);
+      var wantSharePort = Number(draft.share && draft.share.port !== undefined && draft.share.port !== null && draft.share.port !== '' ? draft.share.port : 0) || 0;
+      var hadSharePort = Number(saved.share && saved.share.port) || 0;
+      if (wantShareEnabled !== hadShareEnabled || wantSharePort !== hadSharePort) {
+        patch.share = patch.share || {};
+        patch.share.enabled = wantShareEnabled;
+        patch.share.port = wantSharePort;
+      }
+      var wantRemote = draft.share && draft.share.remote ? draft.share.remote : {};
+      var hadRemote = saved.share && saved.share.remote ? saved.share.remote : {};
+      var nextRemote = {
+        enabled: Boolean(wantRemote.enabled),
+        baseUrl: String(wantRemote.baseUrl || '').trim(),
+        token: String(wantRemote.token || '').trim(),
+      };
+      var prevRemote = {
+        enabled: Boolean(hadRemote.enabled),
+        baseUrl: String(hadRemote.baseUrl || '').trim(),
+        token: String(hadRemote.token || '').trim(),
+      };
+      if (nextRemote.enabled !== prevRemote.enabled || nextRemote.baseUrl !== prevRemote.baseUrl || nextRemote.token !== prevRemote.token) {
+        patch.share = patch.share || {};
+        patch.share.remote = nextRemote;
+      }
       if (!Object.keys(patch).length) {
         props.notify('没有需要保存的更改。', 'info');
         setSaving(false);
@@ -73,6 +129,8 @@ function SettingsView(props) {
       props.onBootstrap(data.bootstrap);
       var copy = Object.assign({}, data.settings);
       copy.browserBridge = Object.assign({}, data.settings.browserBridge || {});
+      copy.share = Object.assign({}, data.settings.share || {});
+      copy.share.remote = Object.assign({ enabled: false, baseUrl: '', token: '' }, data.settings.share && data.settings.share.remote ? data.settings.share.remote : {});
       setDraft(copy);
       props.notify('设置已保存。', 'success');
     } catch (err) {
@@ -80,6 +138,30 @@ function SettingsView(props) {
       props.notify('保存设置失败：' + errorText(err), 'error');
     }
     setSaving(false);
+  }
+
+  async function enrollRelay() {
+    if (enrolling) return;
+    setEnrolling(true);
+    setError('');
+    try {
+      var wantBase = String((draft.share && draft.share.remote && draft.share.remote.baseUrl) || '').trim();
+      if (!wantBase) throw new Error('请先填写中继地址');
+      var data = await api('POST', '/share/remote/register', { baseUrl: String(wantBase).trim(), invite: invite });
+      var copy = Object.assign({}, data.settings || {});
+      copy.browserBridge = Object.assign({}, copy.browserBridge || {});
+      copy.share = Object.assign({}, copy.share || {});
+      copy.share.remote = Object.assign({ enabled: false, baseUrl: '', token: '' }, copy.share && copy.share.remote ? copy.share.remote : {});
+      setDraft(copy);
+      if (data.bootstrap) props.onBootstrap(data.bootstrap);
+      setInvite('');
+      var accountId = data.result && data.result.accountId ? data.result.accountId : '';
+      props.notify('已接入中继' + (accountId ? '（账号 ' + accountId + '）' : '') + '，已启用推送并保存到本机。', 'success');
+    } catch (err) {
+      setError(errorText(err));
+      props.notify('接入中继失败：' + errorText(err), 'error');
+    }
+    setEnrolling(false);
   }
 
   var bridgeOn = Boolean(draft.browserBridge && draft.browserBridge.enabled);
@@ -211,6 +293,77 @@ function SettingsView(props) {
           ),
           h('div', { className: 'rlg-note' },
             '隐私与登录：书源会话保存在以书源 ID 命名的持久分区中，登录状态会保留到你在“书源管理 → 清除会话”中清除。自动登录脚本、验证码与支付不会被处理；需要登录、已购校验或验证码的页面请在内嵌浏览器中手动完成后再让 DSH 继续读取。'
+          )
+        )
+      ),
+      h('div', { className: 'rlg-setting-section' },
+        h('div', { className: 'rlg-setting-section-head' },
+          h('div', null,
+            h('div', { className: 'rlg-setting-section-title' }, '分享台服务'),
+            h('div', { className: 'rlg-setting-section-sub' }, '本地只读分享端点 + 可选的 VPS 中继：把已发布房间的快照推送到中继，DSH 插件用户可在「分享台 → 广场」内阅读，无需本机在线；浏览器无法打开房间。')
+          )
+        ),
+        h('div', { className: 'rlg-setting-section-body' },
+          h('div', { className: 'rlg-setting-row' },
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '启用分享服务'), h('span', null, '关闭后停止监听并立即下线所有已发布房间（草稿保留，重新开启后可再发布）。')),
+            h('div', { className: 'rlg-setting-control' },
+              switchControl(Boolean(draft.share && draft.share.enabled), false, function (v) { setShareField('enabled', v); }, '启用分享服务'),
+              h('span', { className: 'rlg-badge ' + (draft.share && draft.share.enabled ? 'rlg-badge-green' : 'rlg-badge-gray') }, draft.share && draft.share.enabled ? '已开启' : '已关闭')
+            )
+          ),
+          h('div', { className: 'rlg-setting-row' },
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '固定端口（0 = 随机）'), h('span', null, '需要固定端口做隧道转发时填写，例如 18081；改端口保存后会自动重启分享服务。')),
+            h('div', { className: 'rlg-setting-control' },
+              h('input', {
+                className: 'rlg-input', type: 'number', min: 0, max: 65535, step: 1, style: { width: '120px', flex: 'none' },
+                value: draft.share && draft.share.port !== undefined && draft.share.port !== null ? draft.share.port : 0,
+                'aria-label': '分享服务端口',
+                onChange: function (ev) { setShareField('port', ev.target.value === '' ? '' : Number(ev.target.value)); }
+              })
+            )
+          ),
+          h('div', { className: 'rlg-setting-row' },
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '注册中继账号'), h('span', null, '在当前填写的中继地址注册独立发布账号并生成个人发布令牌；每个账号只能同步/删除自己的房间，互不影响。需中继已开放注册（或填写邀请码）。')),
+            h('div', { className: 'rlg-setting-control' },
+              h('input', {
+                className: 'rlg-input', type: 'text', autoComplete: 'off', spellCheck: false, placeholder: '邀请码（如需要）', style: { width: '150px', flex: 'none' },
+                value: invite, 'aria-label': '中继邀请码',
+                onChange: function (ev) { setInvite(ev.target.value); }
+              }),
+              h('button', { type: 'button', className: 'rlg-btn', disabled: enrolling, onClick: enrollRelay }, enrolling ? '接入中…' : '注册账号')
+            )
+          ),
+          h('div', { className: 'rlg-setting-row' },
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '启用 VPS 中继'), h('span', null, '把「已发布」房间快照推送到中继；其他 DSH 插件用户可在「分享台 → 广场」内阅读，本机离线时也能读，浏览器无法打开房间。草稿、书源、书架和 Cookie 不会上传。')),
+            h('div', { className: 'rlg-setting-control' },
+              switchControl(Boolean(draft.share && draft.share.remote && draft.share.remote.enabled), false, function (v) { setShareRemoteField('enabled', v); }, '启用 VPS 中继'),
+              h('span', { className: 'rlg-badge ' + (draft.share && draft.share.remote && draft.share.remote.enabled ? 'rlg-badge-green' : 'rlg-badge-gray') }, draft.share && draft.share.remote && draft.share.remote.enabled ? '已开启' : '已关闭')
+            )
+          ),
+          h('div', { className: 'rlg-setting-row' },
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '中继地址'), h('span', null, '分享中继服务地址，例如 https://relay.example.com（不带结尾斜杠）。')),
+            h('div', { className: 'rlg-setting-control' },
+              h('input', {
+                className: 'rlg-input', type: 'url', spellCheck: false, placeholder: 'https://relay.example.com', style: { width: '280px', flex: 'none' },
+                value: (draft.share && draft.share.remote && draft.share.remote.baseUrl) || '',
+                'aria-label': 'VPS 中继地址',
+                onChange: function (ev) { setShareRemoteField('baseUrl', ev.target.value); }
+              })
+            )
+          ),
+          h('div', { className: 'rlg-setting-row' },
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '中继令牌'), h('span', null, '点「注册账号」后会生成并保存在本机；也可填写中继服务器的 /etc/reading-relay/config.json 里的 token。保存设置后会自动推送一次现有快照。')),
+            h('div', { className: 'rlg-setting-control' },
+              h('input', {
+                className: 'rlg-input', type: 'password', autoComplete: 'off', spellCheck: false, placeholder: 'VPS 中继令牌', style: { width: '280px', flex: 'none' },
+                value: (draft.share && draft.share.remote && draft.share.remote.token) || '',
+                'aria-label': 'VPS 中继令牌',
+                onChange: function (ev) { setShareRemoteField('token', ev.target.value); }
+              })
+            )
+          ),
+          h('div', { className: 'rlg-note' },
+            '安全边界：分享服务与 VPS 中继都只暴露已发布房间快照，且仅限插件内读取（需要插件请求头与读者/账号令牌，浏览器打开只会看到静态提示），绝不访问书源、书架或 Cookie；设置访问码的房间需在插件内输入口令，中继只保存口令的 SHA-256 哈希。发布、下线、删除和修改房间信息都会自动同步到中继（若中继暂时不可用，页面顶部会显示失败原因，可在「发布」页点「同步到 VPS」重试）。'
           )
         )
       ),

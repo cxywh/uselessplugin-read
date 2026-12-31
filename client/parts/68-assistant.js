@@ -8,6 +8,7 @@ var AI_TOOL_LABELS = {
   reading_theme: '正在调整插件主题…',
   reading_plugin_dev: '正在检查 / 调整插件源码…',
   reading_toolsmith: '正在使用插件内自定义工具…',
+  reading_share: '正在管理分享台…',
 };
 
 var AI_SUGGESTIONS = [
@@ -16,6 +17,7 @@ var AI_SUGGESTIONS = [
   '总结当前章节里我做的批注',
   '找一本分类“玄幻”的书',
   '把阅读插件的主题改成清新绿色，并告诉我结果',
+  '写一篇 300 字的夜读随笔，存到分享台的文档里',
 ];
 
 function AssistantView(props) {

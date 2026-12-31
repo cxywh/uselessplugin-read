@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Installs the read-only share relay on an Ubuntu VPS (run as root).
+# Expects reading-relay.py and reading-relay-monitor.py next to this script, or
+# pass their paths as the first/second argument.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SRC="${1:-/tmp/reading-relay.py}"
+MONITOR_SRC="${2:-$SCRIPT_DIR/reading-relay-monitor.py}"
+if [ -z "${RELAY_DOMAIN:-}" ]; then
+  echo "RELAY_DOMAIN is required, e.g. RELAY_DOMAIN=relay.example.com" >&2
+  exit 1
+fi
+DOMAIN="$RELAY_DOMAIN"
+PORT="${RELAY_PORT:-18090}"
+CERT="${RELAY_CERT:-/etc/ssl/reading-relay/fullchain.pem}"
+KEY="${RELAY_KEY:-/etc/ssl/reading-relay/privkey.pem}"
+
+[ -f "$SRC" ] || { echo "relay script not found: $SRC" >&2; exit 1; }
+[ -f "$MONITOR_SRC" ] || { echo "relay monitor script not found: $MONITOR_SRC" >&2; exit 1; }
+
+# Cloudflare's published edge ranges (https://www.cloudflare.com/ips/).
+CF_V4="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22"
+CF_V6="2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32"
+
+if ! id reading-relay >/dev/null 2>&1; then
+  useradd --system --home /var/lib/reading-relay --shell /usr/sbin/nologin reading-relay
+fi
+
+install -d -m 0755 /opt/reading-relay
+install -m 0644 "$SRC" /opt/reading-relay/reading-relay.py
+install -m 0755 "$MONITOR_SRC" /usr/local/sbin/reading-relay-monitor.py
+
+install -d -m 0750 -o root -g reading-relay /etc/reading-relay
+if [ ! -f /etc/reading-relay/config.json ]; then
+  PORT="$PORT" python3 - <<'PY'
+import json, os, secrets
+path = '/etc/reading-relay/config.json'
+cfg = {
+    'listen': '127.0.0.1',
+    'port': int(os.environ.get('PORT', '18090')),
+    'token': secrets.token_urlsafe(32),
+    'dataFile': '/var/lib/reading-relay/rooms.json',
+    # Multi-tenant sharing: keep registration closed until the owner opts in.
+    'allowRegistration': False,
+    'inviteCode': '',
+    'maxAccounts': 200,
+    'maxRoomsPerAccount': 100,
+    'maxRooms': 500,
+    'maxTotalBytes': 32 * 1024 * 1024,
+}
+with open(path, 'w', encoding='utf-8') as handle:
+    json.dump(cfg, handle, ensure_ascii=False, indent=2)
+os.chmod(path, 0o640)
+PY
+  chown root:reading-relay /etc/reading-relay/config.json
+fi
+
+if [ ! -f /etc/reading-relay/monitor.env ]; then
+  cat >/etc/reading-relay/monitor.env <<'ENV'
+# Optional: POST alert transitions as JSON to this http(s) webhook. Leave empty
+# to only record alerts in the systemd journal and status.json.
+RELAY_ALERT_WEBHOOK_URL=
+ENV
+  chown root:reading-relay /etc/reading-relay/monitor.env
+  chmod 0640 /etc/reading-relay/monitor.env
+fi
+
+install -d -m 0750 -o reading-relay -g reading-relay /var/lib/reading-relay
+install -d -m 0750 -o root -g root /var/lib/reading-relay-monitor
+
+cat >/etc/systemd/system/reading-relay.service <<'UNIT'
+[Unit]
+Description=Reading share relay (push mode, read-only public site)
+After=network.target
+
+[Service]
+Type=simple
+User=reading-relay
+Group=reading-relay
+ExecStart=/usr/bin/python3 /opt/reading-relay/reading-relay.py /etc/reading-relay/config.json
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/reading-relay
+MemoryMax=256M
+CPUQuota=50%
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat >/etc/systemd/system/reading-relay-monitor.service <<'UNIT'
+[Unit]
+Description=Reading relay watchdog (health, memory, disk, SQLite quota, journal)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/reading-relay-monitor.py
+EnvironmentFile=-/etc/reading-relay/monitor.env
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/reading-relay-monitor
+TimeoutStartSec=25
+UNIT
+
+cat >/etc/systemd/system/reading-relay-monitor.timer <<'UNIT'
+[Unit]
+Description=Check reading relay health and host headroom every minute
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+AccuracySec=10s
+Unit=reading-relay-monitor.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+# Keep the systemd journal bounded (the host previously had no local cap).
+install -d -m 0755 /etc/systemd/journald.conf.d
+cat >/etc/systemd/journald.conf.d/reading-relay-limits.conf <<'JOURNAL'
+[Journal]
+SystemMaxUse=200M
+SystemKeepFree=2G
+MaxRetentionSec=14d
+JOURNAL
+
+systemctl daemon-reload
+systemctl enable reading-relay.service >/dev/null
+systemctl restart reading-relay.service
+
+# Allow only Cloudflare edges (and local loopback for admin checks) to reach this
+# vhost, and make nginx replace client-supplied proxy IP headers. The restriction
+# is scoped to the reading-relay server blocks so other vhosts are unaffected.
+install -d -m 0755 /etc/nginx/snippets /etc/nginx/conf.d
+{
+  echo '# Generated by reading-relay install-relay.sh. Cloudflare real-IP trust for the share vhost.'
+  for cidr in $CF_V4 $CF_V6; do echo "set_real_ip_from $cidr;"; done
+  echo 'real_ip_header CF-Connecting-IP;'
+  echo 'real_ip_recursive on;'
+} >/etc/nginx/snippets/reading-relay-cloudflare-realip.conf
+{
+  echo '# Generated by reading-relay install-relay.sh. 1 = peer is a Cloudflare edge (or local admin).'
+  echo 'geo $realip_remote_addr $reading_relay_from_cf {'
+  echo '    default 0;'
+  for cidr in $CF_V4 $CF_V6; do echo "    $cidr 1;"; done
+  echo '    127.0.0.1/32 1;'
+  echo '    ::1/128 1;'
+  echo '}'
+} >/etc/nginx/conf.d/reading-relay-cloudflare.conf
+
+cat >/etc/nginx/sites-available/reading-relay <<NGINX
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $DOMAIN;
+
+    include /etc/nginx/snippets/reading-relay-cloudflare-realip.conf;
+    server_tokens off;
+    if (\$reading_relay_from_cf = 0) {
+        return 403;
+    }
+    return 301 https://\$host\$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name $DOMAIN;
+
+    ssl_certificate $CERT;
+    ssl_certificate_key $KEY;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:READING_RELAY_SSL:10m;
+    ssl_session_timeout 10m;
+
+    include /etc/nginx/snippets/reading-relay-cloudflare-realip.conf;
+    server_tokens off;
+    if (\$reading_relay_from_cf = 0) {
+        return 403;
+    }
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    client_max_body_size 8m;
+    access_log /var/log/nginx/reading-relay.access.log;
+    error_log /var/log/nginx/reading-relay.error.log;
+
+    location / {
+        proxy_pass http://127.0.0.1:$PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        # Never forward a client-controlled CF-Connecting-IP downstream.
+        proxy_set_header CF-Connecting-IP \$remote_addr;
+        proxy_read_timeout 30s;
+    }
+}
+NGINX
+
+ln -sf /etc/nginx/sites-available/reading-relay /etc/nginx/sites-enabled/reading-relay
+nginx -t
+systemctl reload nginx
+
+# Apply the journal cap now instead of waiting for the next rotation.
+systemctl restart systemd-journald
+journalctl --vacuum-size=200M >/dev/null || true
+
+systemctl enable reading-relay-monitor.timer >/dev/null
+systemctl restart reading-relay-monitor.timer
+sleep 1
+systemctl --no-pager --lines=5 status reading-relay.service || true
+systemctl --no-pager --lines=5 status reading-relay-monitor.timer || true
+systemctl start reading-relay-monitor.service || true
+curl -fsS http://127.0.0.1:$PORT/api/health
+echo

@@ -8,10 +8,11 @@ import { ReadingService } from '../lib/service.js';
 import { createApiHandler } from '../lib/api.js';
 import { AI_TOOL_NAMES, aiStatus, validateAiMessages } from '../lib/ai.js';
 import { normalizeAppearance } from '../lib/evolution.js';
+import { listenSafe } from './safe-listen.mjs';
 
 async function startApi(service) {
   const server = http.createServer(createApiHandler(service));
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listenSafe(server);
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 }
 
@@ -94,7 +95,7 @@ test('reading assistant is unavailable without a resolved default model', () => 
   assert.deepEqual(aiStatus(null).tools, [...AI_TOOL_NAMES]);
   assert.deepEqual([...AI_TOOL_NAMES], [
     'reading_search', 'reading_book', 'reading_shelf', 'reading_annotations',
-    'reading_theme', 'reading_plugin_dev', 'reading_toolsmith',
+    'reading_theme', 'reading_plugin_dev', 'reading_toolsmith', 'reading_share',
   ]);
 });
 
@@ -370,6 +371,65 @@ test('AI assistant creates and calls a sandboxed custom tool that changes plugin
   assert.equal(service.aiStatus().tools.includes('reading_custom_warm_theme'), true);
   assert.equal(events.filter((event) => event.type === 'ui' && event.action === 'refresh').length, 1);
   assert.equal(events.at(-1).type, 'done');
+});
+
+test('AI assistant drafts, publishes and manages share rooms through reading_share', async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'reading-ai-share-'));
+  const service = new ReadingService({ dataDir, desktopBridge: false, shareSettings: { autoStart: false } });
+  await service.init();
+  t.after(async () => {
+    await service.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const { runtime, rounds } = fakeRuntime((round, options) => {
+    if (round === 0) {
+      assert.equal(options.tools.some((tool) => tool.name === 'reading_share'), true);
+      return chunks([
+        {
+          type: 'block-end', index: 0, block: {
+            type: 'tool-call', id: 'call_draft', name: 'reading_share',
+            arguments: JSON.stringify({
+              action: 'create', title: '夜航书摘', summary: '三段夜读笔记',
+              body: '<h2>引子</h2><p>第一段文字。</p><script>alert(1)</script>',
+            }),
+          },
+        },
+        { type: 'finish', reason: { kind: 'tool-calls' } },
+      ]);
+    }
+    if (round === 1) {
+      assert.equal(options.messages.at(-1).isError, false);
+      assert.match(options.messages.at(-1).content[0].text, /draft/);
+      return chunks([
+        {
+          type: 'block-end', index: 0, block: {
+            type: 'tool-call', id: 'call_pub', name: 'reading_share',
+            arguments: JSON.stringify({ action: 'publish', id: JSON.parse(options.messages.at(-1).content[0].text).room.id }),
+          },
+        },
+        { type: 'finish', reason: { kind: 'tool-calls' } },
+      ]);
+    }
+    assert.equal(options.messages.at(-1).isError, false);
+    assert.match(options.messages.at(-1).content[0].text, /published/);
+    return chunks([
+      { type: 'text-delta', text: '已发布到分享台。' },
+      { type: 'block-end', index: 0, block: { type: 'text', text: '已发布到分享台。' } },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ]);
+  });
+  service.setAiRuntime(runtime);
+  const result = await service.aiChat({ messages: [{ role: 'user', content: '写一篇夜读笔记发到分享台' }] });
+  assert.equal(result.type, 'done');
+  assert.equal(rounds.length, 3);
+  const rooms = service.shareRoomList();
+  assert.equal(rooms.length, 1);
+  const room = rooms[0];
+  assert.equal(room.status, 'published');
+  assert.equal(room.title, '夜航书摘');
+  assert.equal(room.body.includes('<script>'), false);
+  assert.equal(room.body.includes('第一段文字'), true);
+  assert.equal(room.publishedRev, 1);
 });
 
 test('plugin dev evolver edits only plugin source, snapshots and rolls back, and runs build/check', async (t) => {

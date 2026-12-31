@@ -12,6 +12,7 @@ import {
   normalizeSource, describeSource, searchSource, getBookInfo, getToc, getChapterContent, sanitizeContentHtml,
 } from '../lib/legado/source.js';
 import { runLegadoJs } from '../lib/legado/runtime.js';
+import { listenSafe } from './safe-listen.mjs';
 import { desFallback } from '../lib/legado/des-fallback.js';
 import { evalString } from '../lib/legado/rules.js';
 import { decodeBookRef } from '../lib/util.js';
@@ -89,7 +90,7 @@ test.before(async () => {
     res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
     res.end(page('404', 'not found'));
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listenSafe(server);
   base = `http://127.0.0.1:${server.address().port}`;
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'reading-test-'));
   store = await new ReadingStore(tmp).init();

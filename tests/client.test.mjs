@@ -91,3 +91,31 @@ test('bundle contains no optional-chaining or JSX syntax and keeps the module wr
   assert.doesNotMatch(source, /<\/style>|<\/script>/i);
   assert.doesNotMatch(source, /\?\./);
 });
+
+test('share plaza: copied room info is searchable and rooms sort by publish time, likes and comments', () => {
+  const { module } = loadClient();
+  const share = module.__share;
+  assert.ok(share, 'share helpers exported');
+  const rooms = [
+    { id: 'aa11', title: '甲文章', summary: '简介一', likeCount: 2, commentCount: 5, publishedAt: '2026-01-01T00:00:00Z' },
+    { id: 'bb22', title: '乙文章', summary: '简介二', likeCount: 9, commentCount: 1, publishedAt: '2026-01-03T00:00:00Z' },
+    { id: 'cc33', title: '丙文章', summary: '简介三', likeCount: 2, commentCount: 9, publishedAt: '2026-01-02T00:00:00Z' },
+  ];
+  const info = share.roomInfoText(rooms[1]);
+  assert.match(info, /《乙文章》/);
+  assert.match(info, /房间号：bb22/);
+  assert.equal(share.parseDiscoverQuery(info).id, 'bb22');
+  assert.deepEqual(plain(share.filterDiscoverRooms(rooms, info).map((r) => r.id)), ['bb22']);
+  assert.deepEqual(plain(share.filterDiscoverRooms(rooms, '《甲文章》\n在 DSH「无用插件-阅读」→「分享台」→「广场」内阅读。').map((r) => r.id)), ['aa11']);
+  assert.deepEqual(plain(share.filterDiscoverRooms(rooms, '简介三').map((r) => r.id)), ['cc33']);
+  assert.deepEqual(plain(share.filterDiscoverRooms(rooms, 'cc33').map((r) => r.id)), ['cc33']);
+  assert.deepEqual(plain(share.filterDiscoverRooms(rooms, '').length), 3);
+  assert.deepEqual(plain(share.sortDiscoverRooms(rooms, 'published').map((r) => r.id)), ['bb22', 'cc33', 'aa11']);
+  assert.deepEqual(plain(share.sortDiscoverRooms(rooms, 'oldest').map((r) => r.id)), ['aa11', 'cc33', 'bb22']);
+  assert.deepEqual(plain(share.sortDiscoverRooms(rooms, 'likes').map((r) => r.id)), ['bb22', 'cc33', 'aa11']);
+  assert.deepEqual(plain(share.sortDiscoverRooms(rooms, 'comments').map((r) => r.id)), ['cc33', 'aa11', 'bb22']);
+  assert.deepEqual(rooms.map((r) => r.id), ['aa11', 'bb22', 'cc33'], 'sorting does not mutate source list');
+  assert.match(source, /var DISCOVER_AUTO_REFRESH_MS = 20000;/);
+  assert.match(source, /setInterval\(function \(\) \{/);
+  assert.match(source, /搜索房间标题、摘要或房间号/);
+});

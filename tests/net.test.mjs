@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { HttpFetcher } from '../lib/net.js';
+import { listenSafe } from './safe-listen.mjs';
 
 function listen(server) {
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
+  return listenSafe(server).then(() => server.address().port);
 }
 
 function close(server) {

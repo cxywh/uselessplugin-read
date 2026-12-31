@@ -14,6 +14,7 @@ var RLG_TABS = [
   { key: 'shelf', label: '书架', icon: 'shelf' },
   { key: 'search', label: '搜索', icon: 'search' },
   { key: 'assistant', label: '助手', icon: 'spark' },
+  { key: 'share', label: '分享台', icon: 'share' },
   { key: 'sources', label: '书源', icon: 'source' },
   { key: 'settings', label: '设置', icon: 'settings' },
 ];
@@ -310,11 +311,18 @@ function App() {
     notify: notify,
     onRefreshBoot: refreshBoot,
   });
+  var shareView = h(ShareView, {
+    boot: boot,
+    active: tab === 'share',
+    notify: notify,
+    onRefreshBoot: refreshBoot,
+  });
 
   var body = h('div', { className: cx('rlg-body', tab === 'assistant' && 'rlg-body-assistant', detailKey && 'rlg-hidden') },
     h('div', { className: cx('rlg-tabpane', tab !== 'shelf' && 'rlg-hidden'), role: 'tabpanel', 'aria-label': '书架' }, shelfView),
     h('div', { className: cx('rlg-tabpane', tab !== 'search' && 'rlg-hidden'), role: 'tabpanel', 'aria-label': '搜索' }, searchView),
     h('div', { className: cx('rlg-tabpane rlg-tabpane-assistant', tab !== 'assistant' && 'rlg-hidden'), role: 'tabpanel', 'aria-label': '阅读助手' }, assistantView),
+    h('div', { className: cx('rlg-tabpane', tab !== 'share' && 'rlg-hidden'), role: 'tabpanel', 'aria-label': '分享台' }, shareView),
     h('div', { className: cx('rlg-tabpane', tab !== 'sources' && 'rlg-hidden'), role: 'tabpanel', 'aria-label': '书源' }, sourcesView),
     h('div', { className: cx('rlg-tabpane', tab !== 'settings' && 'rlg-hidden'), role: 'tabpanel', 'aria-label': '设置' }, settingsView)
   );
@@ -376,6 +384,12 @@ exports.__protocol = {
   shelfAddRequest: shelfAddRequest,
   clampPercent: clampPercent,
   panelId: PANEL_ID,
+};
+exports.__share = {
+  roomInfoText: roomInfoText,
+  parseDiscoverQuery: parseDiscoverQuery,
+  filterDiscoverRooms: filterDiscoverRooms,
+  sortDiscoverRooms: sortDiscoverRooms,
 };
 exports.apply = function apply(ctx) {
   ctx.slots.inject('main', function () {
