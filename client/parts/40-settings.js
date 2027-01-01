@@ -142,6 +142,10 @@ function SettingsView(props) {
 
   async function enrollRelay() {
     if (enrolling) return;
+    if (relayBound) {
+      setError('本插件已绑定中继账号，不能重复注册。');
+      return;
+    }
     setEnrolling(true);
     setError('');
     try {
@@ -166,6 +170,10 @@ function SettingsView(props) {
 
   var bridgeOn = Boolean(draft.browserBridge && draft.browserBridge.enabled);
   var preview = READER_THEME_PREVIEW[draft.theme] || READER_THEME_PREVIEW.paper;
+  var savedRemote = (saved.share && saved.share.remote) || {};
+  var draftRemote = (draft.share && draft.share.remote) || {};
+  var relayBoundAccount = String(draftRemote.accountId || savedRemote.accountId || '');
+  var relayBound = Boolean(relayBoundAccount || draftRemote.accountBoundAt || savedRemote.accountBoundAt || savedRemote.token);
 
   function numberControl(key, min, max, step) {
     return h('input', {
@@ -323,14 +331,21 @@ function SettingsView(props) {
             )
           ),
           h('div', { className: 'rlg-setting-row' },
-            h('div', { className: 'rlg-setting-label' }, h('b', null, '注册中继账号'), h('span', null, '在当前填写的中继地址注册独立发布账号并生成个人发布令牌；每个账号只能同步/删除自己的房间，互不影响。需中继已开放注册（或填写邀请码）。')),
+            h('div', { className: 'rlg-setting-label' },
+              h('b', null, relayBound ? '中继账号绑定' : '注册中继账号'),
+              h('span', null, relayBound
+                ? '本插件已绑定中继账号' + (relayBoundAccount ? '（' + relayBoundAccount + '）' : '') + '，每个插件只能注册一个账号，不能重复注册。如需更换，请手动填写对应令牌或联系中继管理员。'
+                : '在当前填写的中继地址注册唯一的发布账号并生成个人发布令牌；每个插件只能注册一个账号，提交后无法重复注册。需中继已开放注册（或填写邀请码）。')
+            ),
             h('div', { className: 'rlg-setting-control' },
-              h('input', {
-                className: 'rlg-input', type: 'text', autoComplete: 'off', spellCheck: false, placeholder: '邀请码（如需要）', style: { width: '150px', flex: 'none' },
-                value: invite, 'aria-label': '中继邀请码',
-                onChange: function (ev) { setInvite(ev.target.value); }
-              }),
-              h('button', { type: 'button', className: 'rlg-btn', disabled: enrolling, onClick: enrollRelay }, enrolling ? '接入中…' : '注册账号')
+              relayBound
+                ? h('span', { className: 'rlg-badge rlg-badge-green' }, relayBoundAccount ? '已绑定 ' + relayBoundAccount : '已绑定账号')
+                : h('input', {
+                  className: 'rlg-input', type: 'text', autoComplete: 'off', spellCheck: false, placeholder: '邀请码（如需要）', style: { width: '150px', flex: 'none' },
+                  value: invite, 'aria-label': '中继邀请码',
+                  onChange: function (ev) { setInvite(ev.target.value); }
+                }),
+              relayBound ? null : h('button', { type: 'button', className: 'rlg-btn', disabled: enrolling, onClick: enrollRelay }, enrolling ? '接入中…' : '注册账号')
             )
           ),
           h('div', { className: 'rlg-setting-row' },
@@ -352,7 +367,7 @@ function SettingsView(props) {
             )
           ),
           h('div', { className: 'rlg-setting-row' },
-            h('div', { className: 'rlg-setting-label' }, h('b', null, '中继令牌'), h('span', null, '点「注册账号」后会生成并保存在本机；也可填写中继服务器的 /etc/reading-relay/config.json 里的 token。保存设置后会自动推送一次现有快照。')),
+            h('div', { className: 'rlg-setting-label' }, h('b', null, '中继令牌'), h('span', null, '注册后会自动生成并长期保存在本机，请勿清除；每个插件只对应一个中继账号。也可填写中继服务器的 /etc/reading-relay/config.json 里的 token。保存设置后会自动推送一次现有快照。')),
             h('div', { className: 'rlg-setting-control' },
               h('input', {
                 className: 'rlg-input', type: 'password', autoComplete: 'off', spellCheck: false, placeholder: 'VPS 中继令牌', style: { width: '280px', flex: 'none' },

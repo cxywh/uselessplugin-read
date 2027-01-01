@@ -54,7 +54,7 @@ DEFAULT_MAX_TOTAL_BYTES = 32 * 1024 * 1024
 ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 HASH_RE = re.compile(r'^[0-9a-f]{64}$')
 OWNER_ID = 'owner'
-DATA_VERSION = 4
+DATA_VERSION = 5
 MAX_COMMENT_LEN = 1000
 MAX_NAME_LEN = 24
 MAX_COMMENTS_PER_ROOM = 200
@@ -569,6 +569,14 @@ CREATE INDEX IF NOT EXISTS idx_comments_client ON comments(room_id, authorKey, c
         self.db.commit()
         if self._meta('legacy_imported') != '1':
             self._migrate_legacy()
+        account_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(accounts)').fetchall()}
+        if 'installHash' not in account_columns:
+            self.db.execute("ALTER TABLE accounts ADD COLUMN installHash TEXT NOT NULL DEFAULT ''")
+            self.db.commit()
+        self.db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_install ON accounts(installHash) WHERE installHash != ''"
+        )
+        self.db.commit()
         if self._meta('sanitize_version') != '1':
             with self.db:
                 rows = self.db.execute('SELECT id, html FROM rooms').fetchall()
@@ -760,12 +768,17 @@ CREATE INDEX IF NOT EXISTS idx_comments_client ON comments(room_id, authorKey, c
                     return row['id']
         return None
 
-    def register(self, invite, name=''):
+    def register(self, invite, name='', install_id=''):
         if not self.allow_registration:
             raise RelayError('registration_disabled', 403)
         if self.invite_code:
             if not isinstance(invite, str) or not hmac.compare_digest(invite.encode('utf-8'), self.invite_code.encode('utf-8')):
                 raise RelayError('invalid_invite', 403)
+        install_hash = ''
+        if install_id:
+            if not isinstance(install_id, str) or len(install_id) > 128:
+                raise RelayError('invalid_install_id', 400)
+            install_hash = hashlib.sha256(install_id.encode('utf-8')).hexdigest()
         token = 'rr_' + secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
         now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
@@ -774,6 +787,10 @@ CREATE INDEX IF NOT EXISTS idx_comments_client ON comments(room_id, authorKey, c
                 count = self.db.execute('SELECT COUNT(*) AS n FROM accounts').fetchone()['n']
                 if count + 1 >= self.max_accounts:
                     raise RelayError('too_many_accounts', 403)
+                if install_hash and self.db.execute(
+                    'SELECT 1 FROM accounts WHERE installHash=?', (install_hash,)
+                ).fetchone():
+                    raise RelayError('already_registered', 409)
                 while True:
                     aid = secrets.token_hex(4)
                     if aid == OWNER_ID:
@@ -781,8 +798,8 @@ CREATE INDEX IF NOT EXISTS idx_comments_client ON comments(room_id, authorKey, c
                     if not self.db.execute('SELECT 1 FROM accounts WHERE id=?', (aid,)).fetchone():
                         break
                 self.db.execute(
-                    'INSERT INTO accounts(id,name,tokenHash,createdAt) VALUES(?,?,?,?)',
-                    (aid, str(name or '')[:80], token_hash, now),
+                    'INSERT INTO accounts(id,name,tokenHash,createdAt,installHash) VALUES(?,?,?,?,?)',
+                    (aid, str(name or '')[:80], token_hash, now, install_hash),
                 )
         return {'accountId': aid, 'token': token, 'maxRooms': self.max_rooms_per_account}
 
@@ -1242,7 +1259,11 @@ def make_handler(relay):
                 if not isinstance(body, dict):
                     body = {}
                 try:
-                    created = relay.register(body.get('invite') if isinstance(body.get('invite'), str) else '', body.get('name') if isinstance(body.get('name'), str) else '')
+                    created = relay.register(
+                        body.get('invite') if isinstance(body.get('invite'), str) else '',
+                        body.get('name') if isinstance(body.get('name'), str) else '',
+                        body.get('installId') if isinstance(body.get('installId'), str) else '',
+                    )
                 except RelayError as error:
                     return self._json(error.status, {'error': error.code})
                 except Exception as error:

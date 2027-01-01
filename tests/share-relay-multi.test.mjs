@@ -767,7 +767,7 @@ test('relay migrates legacy version-3 JSON into SQLite and sanitizes legacy room
   };
   const relay = await startRelay({ seedLegacy });
   try {
-    assert.equal(relay.health.version, 4);
+    assert.equal(relay.health.version, 5);
     assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM rooms')[0].n, 2);
     assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM accounts')[0].n, 1);
     assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM readers')[0].n, 1);
@@ -843,5 +843,102 @@ test('relay comment rate limit ignores spoofed CF-Connecting-IP from direct clie
     assert.equal(lastStatus, 429);
   } finally {
     await relay.close();
+  }
+});
+
+test('relay binds one publishing account per plugin install id', async (t) => {
+  const relay = await startRelay({ maxRoomsPerAccount: 5 });
+  if (relay.skip) return t.skip('python not available');
+  try {
+    const installId = 'install-id-0123456789abcdef';
+    const first = await jsonRequest(relay.baseUrl, '/api/register', { method: 'POST', plugin: true, body: { installId } });
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.match(firstBody.accountId, /^[0-9a-f]{8}$/);
+    assert.match(firstBody.token, /^rr_/);
+    const duplicate = await jsonRequest(relay.baseUrl, '/api/register', { method: 'POST', plugin: true, body: { installId } });
+    assert.equal(duplicate.status, 409);
+    assert.equal((await duplicate.json()).error, 'already_registered');
+    assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM accounts')[0].n, 1);
+    const stored = relayQuery(relay.dbFile, 'SELECT installHash FROM accounts')[0].installHash;
+    assert.match(stored, /^[0-9a-f]{64}$/);
+    assert.notEqual(stored, installId);
+    // A different plugin installation still gets its own isolated account.
+    const second = await jsonRequest(relay.baseUrl, '/api/register', { method: 'POST', plugin: true, body: { installId: 'install-id-other' } });
+    assert.equal(second.status, 200);
+    assert.notEqual((await second.json()).accountId, firstBody.accountId);
+    assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM accounts')[0].n, 2);
+    const tooLong = await jsonRequest(relay.baseUrl, '/api/register', { method: 'POST', plugin: true, body: { installId: 'x'.repeat(129) } });
+    assert.equal(tooLong.status, 400);
+    assert.equal((await tooLong.json()).error, 'invalid_install_id');
+    assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM accounts')[0].n, 2);
+  } finally {
+    await relay.close();
+  }
+});
+
+test('service binds one relay account per plugin and rejects duplicate registration', async (t) => {
+  const relay = await startRelay({ maxRoomsPerAccount: 5 });
+  if (relay.skip) return t.skip('python not available');
+  const { ReadingService } = await loadLib('lib/service.js');
+  const dirA = await fs.mkdtemp(path.join(os.tmpdir(), 'rlg-bind-a-'));
+  const dirLegacy = await fs.mkdtemp(path.join(os.tmpdir(), 'rlg-bind-legacy-'));
+  const serviceA = new ReadingService({ dataDir: dirA, desktopBridge: false });
+  const serviceLegacy = new ReadingService({ dataDir: dirLegacy, desktopBridge: false });
+  let restarted = null;
+  try {
+    // Two rapid clicks: only the first registration runs; the second is rejected.
+    const outcomes = await Promise.allSettled([
+      serviceA.registerShareRelay({ baseUrl: relay.baseUrl }),
+      serviceA.registerShareRelay({ baseUrl: relay.baseUrl }),
+    ]);
+    assert.equal(outcomes.filter((o) => o.status === 'fulfilled').length, 1);
+    const rejected = outcomes.find((o) => o.status === 'rejected');
+    assert.equal(rejected.reason.code, 'CONFLICT');
+    assert.match(rejected.reason.message, /正在注册中/);
+    const settings = serviceA.store.getSettings();
+    const bound = settings.share.remote;
+    assert.match(bound.accountId, /^[0-9a-f]{8}$/);
+    assert.ok(bound.accountBoundAt);
+    assert.match(bound.token, /^rr_/);
+    assert.equal(serviceA.shareStatus().remote.accountId, bound.accountId);
+    assert.equal(serviceA.shareStatus().remote.bound, true);
+    assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM accounts')[0].n, 1);
+    // A later click after registration finished is rejected without network.
+    await assert.rejects(
+      () => serviceA.registerShareRelay({ baseUrl: relay.baseUrl }),
+      (e) => e.code === 'CONFLICT' && /不能重复注册/.test(e.message),
+    );
+    assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM accounts')[0].n, 1);
+    assert.equal(serviceA.store.getSettings().share.remote.token, bound.token);
+    // Disabling relay and clearing the token must not clear the binding.
+    await serviceA.updateSettings({ share: { remote: { enabled: false, token: '' } } });
+    assert.equal(serviceA.store.getSettings().share.remote.token, '');
+    assert.equal(serviceA.store.getSettings().share.remote.accountId, bound.accountId);
+    await assert.rejects(
+      () => serviceA.registerShareRelay({ baseUrl: relay.baseUrl }),
+      (e) => e.code === 'CONFLICT' && e.message.includes(bound.accountId),
+    );
+    // Binding survives a plugin service restart.
+    restarted = new ReadingService({ dataDir: dirA, desktopBridge: false });
+    await restarted.init();
+    assert.equal(restarted.shareStatus().remote.accountId, bound.accountId);
+    assert.equal(restarted.shareStatus().remote.bound, true);
+    await assert.rejects(() => restarted.registerShareRelay({ baseUrl: relay.baseUrl }), (e) => e.code === 'CONFLICT');
+    // An existing install with a token but no binding metadata is also locked.
+    await serviceLegacy.updateSettings({ share: { remote: { baseUrl: relay.baseUrl, token: 'rr_existing_legacy' } } });
+    assert.equal(serviceLegacy.shareStatus().remote.bound, true);
+    await assert.rejects(() => serviceLegacy.registerShareRelay({ baseUrl: relay.baseUrl }), (e) => e.code === 'CONFLICT');
+    await serviceLegacy.updateSettings({ share: { remote: { token: '' } } });
+    assert.ok(serviceLegacy.store.getSettings().share.remote.accountBoundAt);
+    await assert.rejects(() => serviceLegacy.registerShareRelay({ baseUrl: relay.baseUrl }), (e) => e.code === 'CONFLICT');
+    assert.equal(relayQuery(relay.dbFile, 'SELECT COUNT(*) AS n FROM accounts')[0].n, 1);
+  } finally {
+    if (restarted) await restarted.close();
+    await serviceA.close();
+    await serviceLegacy.close();
+    await relay.close();
+    await fs.rm(dirA, { recursive: true, force: true });
+    await fs.rm(dirLegacy, { recursive: true, force: true });
   }
 });
