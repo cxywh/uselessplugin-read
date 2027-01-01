@@ -429,6 +429,27 @@ test.after(async () => {
       assert.equal(room.title, '新标题');
       assert.equal(service.shareRooms.getPublished(room.id).html, '<h3>新标题</h3><p>更新后的正文</p><ul><li>要点一</li></ul>');
 
+      // The same source document cannot be turned into a second room, whether
+      // the attempt publishes immediately or tries to create a draft.
+      const duplicatePublish = await call('POST', '/reading/api/share/rooms', { docId: doc.id, publish: true });
+      assert.equal(duplicatePublish.status, 409);
+      assert.equal(duplicatePublish.json.error.code, 'CONFLICT');
+      assert.match(duplicatePublish.json.error.message, new RegExp(room.id));
+      assert.match(duplicatePublish.json.error.message, /同步文档/);
+      assert.equal(duplicatePublish.json.error.details.roomId, room.id);
+      const duplicateDraft = await call('POST', '/reading/api/share/rooms', { docId: doc.id, publish: false });
+      assert.equal(duplicateDraft.status, 409);
+      assert.equal(duplicateDraft.json.error.code, 'CONFLICT');
+      assert.equal(service.shareRoomList().length, 1);
+
+      // Attaching the same source document to another existing room is also rejected.
+      const manual = (await call('POST', '/reading/api/share/rooms', { title: '手动房间', body: '<p>手动内容</p>' })).json.room;
+      const relink = await call('PATCH', `/reading/api/share/room?id=${manual.id}`, { docId: doc.id });
+      assert.equal(relink.status, 409);
+      assert.equal(relink.json.error.code, 'CONFLICT');
+      assert.equal(service.shareRooms.get(manual.id).sourceDocId, null);
+      assert.equal((await call('DELETE', `/reading/api/share/room?id=${manual.id}`)).status, 200);
+
       // Editing the doc afterwards leaves the snapshot alone until re-publish.
       await call('PATCH', `/reading/api/share/doc?id=${doc.id}`, { text: '第二稿正文' });
       assert.equal(service.shareRooms.getPublished(room.id).html, '<h3>新标题</h3><p>更新后的正文</p><ul><li>要点一</li></ul>');

@@ -11,6 +11,16 @@ function shareDocTitle(doc) {
   return '未命名文档';
 }
 
+function roomForSourceDoc(rooms, docId) {
+  var id = String(docId || '');
+  if (!id) return null;
+  var list = Array.isArray(rooms) ? rooms : [];
+  for (var i = 0; i < list.length; i += 1) {
+    if (list[i] && list[i].sourceDocId === id) return list[i];
+  }
+  return null;
+}
+
 function shareRemoteBaseUrl(share) {
   var remote = share && share.remote;
   if (!remote || !remote.enabled || !remote.baseUrl) return '';
@@ -896,6 +906,10 @@ function ShareView(props) {
     var st = stateRef.current || {};
     var pub = st.pub || {};
     if (!pub.docId) { notify('请先选择要发布的文档', 'error'); return; }
+    if (roomForSourceDoc(st.rooms, pub.docId)) {
+      notify('这篇文档已有房间，请到「发布」里用「同步文档」更新，不能重复新建', 'error');
+      return;
+    }
     setState(function (p) { return { ...p, busy: true }; });
     var pre = (pub.docId === st.docId && st.docText !== st.docSavedText) ? ensureSaved() : Promise.resolve();
     pre.then(function () {
@@ -1037,12 +1051,14 @@ function ShareView(props) {
   if (s.publishOpen) {
     var pub = s.pub || {};
     var setPub = function (patch) { setState(function (p) { return { ...p, pub: { ...p.pub, ...patch } }; }); };
+    var existingRoom = roomForSourceDoc(s.rooms, pub.docId);
+    var existingStatus = existingRoom ? (existingRoom.status === 'published' ? '已发布' : (existingRoom.status === 'offline' ? '已下线' : '草稿')) : '';
     publishDialog = h('div', { className: 'rlg-sheet-backdrop', onClick: function (e) { if (e.target === e.currentTarget) closePublish(); } },
-      h('div', { className: 'rlg-sheet', role: 'dialog', 'aria-label': '新建房间并发布' },
+      h('div', { className: 'rlg-sheet', role: 'dialog', 'aria-label': existingRoom ? '该文档已有房间' : '新建房间并发布' },
         h('div', { className: 'rlg-sheet-head' },
           h('div', null,
-            h('div', { className: 'rlg-sheet-title' }, '新建房间并发布'),
-            h('div', { className: 'rlg-sheet-sub' }, '挑选一篇文档，填好标题和摘要，发布到分享台。正文会自动从文档生成，文档之后还能继续修改。')
+            h('div', { className: 'rlg-sheet-title' }, existingRoom ? '该文档已有房间' : '新建房间并发布'),
+            h('div', { className: 'rlg-sheet-sub' }, existingRoom ? '同一篇文档只能对应一个房间，不能重复新建。' : '挑选一篇文档，填好标题和摘要，发布到分享台。正文会自动从文档生成，文档之后还能继续修改。')
           ),
           h('button', { type: 'button', className: 'rlg-btn rlg-btn-ghost rlg-btn-sm rlg-sheet-close', onClick: closePublish, 'aria-label': '关闭' }, h(Icon, { name: 'close', size: 15 }))
         ),
@@ -1059,19 +1075,26 @@ function ShareView(props) {
               })
             )
           ),
-          h('label', { className: 'rlg-field' }, h('span', { className: 'rlg-field-label' }, '标题'),
+          existingRoom ? h('div', { className: 'rlg-share-duplicate' },
+            h('div', { className: 'rlg-share-duplicate-title' }, '房间 ' + existingRoom.id + '（' + existingStatus + '）'),
+            h('div', { className: 'rlg-field-hint' }, '如需更新内容或发布状态，请到「发布」列表对这个房间使用「同步文档」；已经存在的房间不能重复新建。'),
+            h('div', null,
+              h('button', { type: 'button', className: 'rlg-btn rlg-btn-sm', onClick: function () { setState(function (p) { return { ...p, publishOpen: false, subTab: 'publish' }; }); } }, '去发布列表查看')
+            )
+          ) : null,
+          !existingRoom ? h('label', { className: 'rlg-field' }, h('span', { className: 'rlg-field-label' }, '标题'),
             h('input', { className: 'rlg-input', value: pub.title || '', maxLength: 120, placeholder: '发布页面的标题（可留空，默认用文档首行）', onChange: function (e) { setPub({ title: e.target.value }); } })
-          ),
-          h('label', { className: 'rlg-field' }, h('span', { className: 'rlg-field-label' }, '摘要（可选）'),
+          ) : null,
+          !existingRoom ? h('label', { className: 'rlg-field' }, h('span', { className: 'rlg-field-label' }, '摘要（可选）'),
             h('input', { className: 'rlg-input', value: pub.summary || '', maxLength: 300, placeholder: '列表页展示的简短摘要', onChange: function (e) { setPub({ summary: e.target.value }); } })
-          ),
-          h('div', { className: 'rlg-field' }, h('span', { className: 'rlg-field-label' }, '访问方式'),
+          ) : null,
+          !existingRoom ? h('div', { className: 'rlg-field' }, h('span', { className: 'rlg-field-label' }, '访问方式'),
             h('div', { className: 'rlg-share-access-row' },
               h('button', { type: 'button', className: 'rlg-chip-toggle' + (pub.accessMode !== 'code' ? ' active' : ''), onClick: function () { setPub({ accessMode: 'public' }); } }, '公开访问'),
               h('button', { type: 'button', className: 'rlg-chip-toggle' + (pub.accessMode === 'code' ? ' active' : ''), onClick: function () { setPub({ accessMode: 'code' }); } }, '访问口令')
             )
-          ),
-          pub.accessMode === 'code' ? h('div', { className: 'rlg-share-access-fields' },
+          ) : null,
+          !existingRoom && pub.accessMode === 'code' ? h('div', { className: 'rlg-share-access-fields' },
             h('label', { className: 'rlg-field' }, h('span', { className: 'rlg-field-label' }, '口令'),
               h('input', { className: 'rlg-input', value: pub.code || '', maxLength: 120, placeholder: '访问者需要输入的口令', onChange: function (e) { setPub({ code: e.target.value }); } })
             ),
@@ -1079,12 +1102,12 @@ function ShareView(props) {
               h('input', { className: 'rlg-input', value: pub.hint || '', maxLength: 40, placeholder: '显示在口令输入提示中的文字', onChange: function (e) { setPub({ hint: e.target.value }); } })
             )
           ) : null,
-          h('label', { className: 'rlg-share-check' },
+          !existingRoom ? h('label', { className: 'rlg-share-check' },
             h('input', { type: 'checkbox', checked: pub.immediate !== false, onChange: function (e) { setPub({ immediate: e.target.checked }); } }),
             h('span', null, '创建后立即发布上线')
-          ),
+          ) : null,
           h('div', { className: 'rlg-share-editor-foot' },
-            h('button', { type: 'button', className: 'rlg-btn rlg-btn-primary', disabled: s.busy || !pub.docId, onClick: submitPublish }, s.busy ? '提交中…' : (pub.immediate !== false ? '创建并发布' : '创建房间')),
+            !existingRoom ? h('button', { type: 'button', className: 'rlg-btn rlg-btn-primary', disabled: s.busy || !pub.docId, onClick: submitPublish }, s.busy ? '提交中…' : (pub.immediate !== false ? '创建并发布' : '创建房间')) : null,
             h('button', { type: 'button', className: 'rlg-btn', disabled: s.busy, onClick: closePublish }, '取消')
           )
         )

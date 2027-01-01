@@ -104,6 +104,11 @@ test('share plaza: copied room info is searchable and rooms sort by publish time
   const info = share.roomInfoText(rooms[1]);
   assert.match(info, /《乙文章》/);
   assert.match(info, /房间号：bb22/);
+  assert.equal(share.roomForSourceDoc([{ id: 'room-1', sourceDocId: 'doc-1' }], 'doc-1').id, 'room-1');
+  assert.equal(share.roomForSourceDoc([{ id: 'room-1', sourceDocId: 'doc-1' }], 'doc-2'), null);
+  assert.equal(share.roomForSourceDoc(null, 'doc-1'), null);
+  assert.match(source, /同一篇文档只能对应一个房间/);
+  assert.match(source, /不能重复新建/);
   assert.equal(share.parseDiscoverQuery(info).id, 'bb22');
   assert.deepEqual(plain(share.filterDiscoverRooms(rooms, info).map((r) => r.id)), ['bb22']);
   assert.deepEqual(plain(share.filterDiscoverRooms(rooms, '《甲文章》\n在 DSH「无用插件-阅读」→「分享台」→「广场」内阅读。').map((r) => r.id)), ['aa11']);

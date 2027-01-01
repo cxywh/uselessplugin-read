@@ -888,6 +888,8 @@
 .rlg-share-access-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .rlg-share-check { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--rlg-text); cursor: pointer; }
 .rlg-share-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--rlg-accent); }
+.rlg-share-duplicate { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--rlg-warn) 40%, var(--rlg-line)); border-radius: 10px; background: color-mix(in srgb, var(--rlg-warn) 9%, transparent); }
+.rlg-share-duplicate-title { font-size: 13px; font-weight: 650; color: var(--rlg-text); }
 .rlg-btn.active { border-color: var(--rlg-accent); color: var(--rlg-accent); }
 
 /* share discover (public rooms read inside the plugin) */

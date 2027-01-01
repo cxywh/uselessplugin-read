@@ -386,6 +386,7 @@ exports.__protocol = {
   panelId: PANEL_ID,
 };
 exports.__share = {
+  roomForSourceDoc: roomForSourceDoc,
   roomInfoText: roomInfoText,
   parseDiscoverQuery: parseDiscoverQuery,
   filterDiscoverRooms: filterDiscoverRooms,
