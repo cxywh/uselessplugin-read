@@ -45,7 +45,7 @@ test.after(async () => {
   await getGlobalDispatcher().destroy();
 });
 
-async function startMockRelay({ token = 'secret-token', reject = false } = {}) {
+async function startMockRelay({ token = 'secret-token', reject = false, conflict = false } = {}) {
   const received = [];
   let rejectMode = reject;
   const server = http.createServer((req, res) => {
@@ -67,6 +67,11 @@ async function startMockRelay({ token = 'secret-token', reject = false } = {}) {
         return;
       }
       if (req.method === 'POST' && req.url === '/api/rooms/sync') {
+        if (conflict) {
+          res.writeHead(409, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'room id conflict' }));
+          return;
+        }
         const body = JSON.parse(raw || '{}');
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: true, count: (body.rooms || []).length }));
@@ -235,6 +240,29 @@ test('service relay: sync failure is recorded without breaking local publish', a
     assert.match(rawSettings.share.relayStatus.lastError, /401/);
     await assert.rejects(() => service.syncShareToRelay(), (e) => e.code === 'NETWORK');
     assert.equal(service.shareRooms.getPublished(room.id).title, '本地仍可发布');
+  } finally {
+    await service.close();
+    await relay.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('service relay: room id conflict is explained as an ownership problem', async () => {
+  const { ReadingService } = await loadLib('lib/service.js');
+  const relay = await startMockRelay({ token: 'right-token', conflict: true });
+  const dir = await tmpDir();
+  const service = new ReadingService({ dataDir: dir, desktopBridge: false });
+  try {
+    await service.updateSettings({ share: { remote: { enabled: true, baseUrl: relay.baseUrl, token: 'right-token' } } });
+    const room = await service.shareRoomCreate({ title: '冲突房间', body: '<p>正文</p>', access: { mode: 'public' } });
+    const published = await service.shareRoomPublish(room.id);
+    assert.equal(published.status, 'published');
+    assert.match(service.shareStatus().remote.lastError, /另一个账号/);
+    await assert.rejects(
+      () => service.syncShareToRelay(),
+      (e) => e.code === 'NETWORK' && /原发布账号|转移该房间的所有权/.test(e.message),
+    );
+    assert.equal(service.shareRooms.getPublished(room.id).title, '冲突房间');
   } finally {
     await service.close();
     await relay.close();
